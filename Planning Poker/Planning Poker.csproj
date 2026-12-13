@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Content Include="wwwroot/assets/sprint-club.js"
+                 CopyToOutputDirectory="PreserveNewest"
+                 CopyToPublishDirectory="PreserveNewest"
+                 Condition="!Exists('$(MSBuildProjectDirectory)/wwwroot/assets/sprint-club.js')" />
+        <Content Include="wwwroot/assets/sprint-club.css"
+                 CopyToOutputDirectory="PreserveNewest"
+                 CopyToPublishDirectory="PreserveNewest"
+                 Condition="!Exists('$(MSBuildProjectDirectory)/wwwroot/assets/sprint-club.css')" />
+    </ItemGroup>
+
+    <Target Name="BuildFrontend" BeforeTargets="ResolveProjectStaticWebAssets;Build" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Exec WorkingDirectory="$(MSBuildProjectDirectory)/../frontend" Command="npm ci" Condition="!Exists('$(MSBuildProjectDirectory)/../frontend/node_modules')" />
+        <Exec WorkingDirectory="$(MSBuildProjectDirectory)/../frontend" Command="npm run build" />
+    </Target>
+
+</Project>

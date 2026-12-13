@@ -1,0 +1,12 @@
+bin/
+obj/
+/packages/
+riderModule.iml
+/_ReSharper.Caches/
+# Project exclude paths
+/Planning Poker/wwwroot/lib/bootstrap/dist/
+/frontend/node_modules/
+/Planning Poker/wwwroot/assets/
+/.idea/
+*.sln.DotSettings.user
+/frontend/.sprint-club-launch.*
