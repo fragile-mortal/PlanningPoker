@@ -28,6 +28,12 @@ npm --prefix frontend run test:integration
 
 The integration test connects multiple clients and checks hidden votes, profile updates, reveal/reset, validation, room switching, and leave notifications.
 
+## Rate limiting
+
+- The SignalR HTTP endpoint allows 120 requests per client IP per minute; excess requests receive HTTP 429.
+- Each SignalR connection allows a burst of 30 hub calls, replenishing at 2 calls per second. Room creation and joining have a separate burst of 10 attempts, replenishing at 1 attempt every 6 seconds. Excess calls receive a retry-later error.
+- Limits are in-memory and apply per app instance. Behind a reverse proxy, set `ForwardedHeaders:KnownProxies` to a comma-separated list of trusted proxy IP addresses so rate limits use the real client IP. The app only honors `X-Forwarded-For` from those proxies; never add untrusted clients to this list.
+
 ## Rooms and profiles
 
 - Room links are unlisted and act as bearer invites: anyone who has a link can join without an account.

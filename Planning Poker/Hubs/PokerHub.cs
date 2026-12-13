@@ -5,12 +5,12 @@ namespace Planning_Poker.Hubs;
 
 public sealed class PokerHub(PokerRoomStore rooms) : Hub
 {
-    public async Task<RoomState> CreateRoom(string teamName, string displayName, int avatarIndex)
+    public async Task<RoomState> CreateRoom(string teamName, string displayName, int avatarIndex, string deckId)
     {
         var cleanTeamName = ValidateText(teamName, "Team name", 48);
         var cleanDisplayName = ValidateText(displayName, "Your name", 24);
         var cleanAvatarIndex = ValidateAvatarIndex(avatarIndex);
-        var room = rooms.CreateRoom(cleanTeamName, Context.ConnectionId, cleanDisplayName, cleanAvatarIndex);
+        var room = rooms.CreateRoom(cleanTeamName, Context.ConnectionId, cleanDisplayName, cleanAvatarIndex, deckId);
         await JoinGroup(room.RoomId);
         await Clients.Group(room.RoomId).SendAsync("RoomUpdated", room);
         return room;
@@ -42,6 +42,7 @@ public sealed class PokerHub(PokerRoomStore rooms) : Hub
         var room = rooms.CastVote(roomId, Context.ConnectionId, vote);
         await Clients.Group(roomId).SendAsync("RoomUpdated", room);
     }
+
 
     public async Task SetObserver(bool isObserver)
     {

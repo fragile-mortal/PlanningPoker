@@ -3,7 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const PROFILE_KEY = 'sprint-club.profile-name';
 const PROFILE_AVATAR_KEY = 'sprint-club.profile-avatar';
-const DECK = ['0', '0.5', '1', '2', '3', '5', '8', '13', '21', '?', '☕'];
+const DEFAULT_DECK_ID = 'fibonacci';
+const CARD_DECKS = [
+  { id: DEFAULT_DECK_ID, name: 'Fibonacci Sequence', cards: ['0', '1', '2', '3', '5', '8', '13', '21', '34', '55', '89', '?', '☕'] },
+  { id: 'modified-fibonacci', name: 'Modified Fibonacci', cards: ['0', '0.5', '1', '2', '3', '5', '8', '13', '21', '?', '☕'] },
+  { id: 't-shirt', name: 'T-shirt sizes', cards: ['XS', 'S', 'M', 'L', 'XL', 'XXL', '?', '☕'] },
+  { id: 'powers-of-two', name: 'Powers of two', cards: ['0', '1', '2', '4', '8', '16', '32', '64', '?', '☕'] },
+];
 const WAITING_STATUSES = [
   'Thinking it over…',
   'Assessing the situation…',
@@ -49,6 +55,7 @@ const AVATARS = [
   '🐇', '🦥', '🐆', '🐒', '🦚', '🐍', '🐑', '🐄', '🐉', '👻', '🤖', '👽',
   '🤠', '🥸', '🤓', '😎', '🥳', '🤡', '🐵', '🦈', '🐊', '🦛', '🦘', '🦦',
 ];
+const COMMON_AVATAR_COUNT = 12;
 
 function savedAvatarIndex() {
   const savedIndex = Number(localStorage.getItem(PROFILE_AVATAR_KEY));
@@ -73,13 +80,14 @@ function App() {
   const [room, setRoom] = useState(null);
   const [connectionState, setConnectionState] = useState('connecting');
   const [roomError, setRoomError] = useState('');
-  const [dialog, setDialog] = useState(() => localStorage.getItem(PROFILE_KEY) ? null : 'profile');
+  const [dialog, setDialog] = useState(null);
   const [teamDraft, setTeamDraft] = useState('');
+  const [deckId, setDeckId] = useState(DEFAULT_DECK_ID);
   const [notice, setNotice] = useState('');
   const [myVote, setMyVote] = useState(null);
   const connectionRef = useRef(null);
   const roomIdRef = useRef(roomId);
-  const pendingTeamRef = useRef('');
+  const pendingRoomRef = useRef(null);
   const nameRef = useRef(name);
   const avatarIndexRef = useRef(avatarIndex);
   const closeNotice = useCallback(() => setNotice(''), []);
@@ -95,6 +103,15 @@ function App() {
   useEffect(() => {
     roomIdRef.current = roomId;
   }, [roomId]);
+
+  useEffect(() => {
+    if (roomId && !name) {
+      setProfileDraft('');
+      setDialog('profile');
+    } else if (!roomId && !name && !pendingRoomRef.current) {
+      setDialog(null);
+    }
+  }, [roomId, name]);
 
   useEffect(() => {
     if (!name) {
@@ -128,10 +145,10 @@ function App() {
     connection.start()
       .then(async () => {
         setConnectionState('connected');
-        if (pendingTeamRef.current) {
-          const team = pendingTeamRef.current;
-          pendingTeamRef.current = '';
-          await createRoom(connection, team, nameRef.current);
+        if (pendingRoomRef.current) {
+          const pendingRoom = pendingRoomRef.current;
+          pendingRoomRef.current = null;
+          await createRoom(connection, pendingRoom.teamName, nameRef.current, pendingRoom.deckId);
         } else if (roomIdRef.current) {
           await joinExistingRoom(connection, roomIdRef.current, nameRef.current);
         }
@@ -178,9 +195,9 @@ function App() {
     }
   }
 
-  async function createRoom(connection, teamName, displayName) {
+  async function createRoom(connection, teamName, displayName, selectedDeckId) {
     try {
-      const createdRoom = await connection.invoke('CreateRoom', teamName, displayName, avatarIndexRef.current);
+      const createdRoom = await connection.invoke('CreateRoom', teamName, displayName, avatarIndexRef.current, selectedDeckId);
       roomIdRef.current = createdRoom.roomId;
       window.history.pushState({}, '', `/room/${createdRoom.roomId}`);
       setRoomId(createdRoom.roomId);
@@ -198,14 +215,14 @@ function App() {
     if (!teamName) return;
 
     if (!name) {
-      pendingTeamRef.current = teamName;
+      pendingRoomRef.current = { teamName, deckId };
       setProfileDraft('');
       setDialog('profile');
       return;
     }
 
     if (connectionRef.current?.state === 'Connected') {
-      createRoom(connectionRef.current, teamName, name);
+      createRoom(connectionRef.current, teamName, name, deckId);
     } else {
       setNotice('Connecting to your room… try again in a moment.');
     }
@@ -221,7 +238,7 @@ function App() {
     setName(nextName);
     setAvatarIndex(profileAvatarDraft);
     setDialog(null);
-    if (!pendingTeamRef.current && connectionRef.current?.state === 'Connected' && roomIdRef.current) {
+    if (!pendingRoomRef.current && connectionRef.current?.state === 'Connected' && roomIdRef.current) {
       await connectionRef.current.invoke('UpdateProfile', nextName, profileAvatarDraft).catch(() => {});
     }
   }
@@ -235,6 +252,19 @@ function App() {
     setRoomId(null);
     setRoom(null);
     setRoomError('');
+  }
+
+  function closeLandingDialog() {
+    pendingRoomRef.current = null;
+    setDialog(null);
+  }
+
+  function closeRoomDialog() {
+    if (!name) {
+      returnHome();
+      return;
+    }
+    setDialog(null);
   }
 
   async function performRoomAction(method, ...args) {
@@ -277,6 +307,8 @@ function App() {
           avatarIndex={avatarIndex}
           teamDraft={teamDraft}
           setTeamDraft={setTeamDraft}
+          deckId={deckId}
+          setDeckId={setDeckId}
           onCreate={handleCreateRoom}
           onProfile={openProfile}
           connectionState={connectionState}
@@ -288,7 +320,7 @@ function App() {
           avatarIndex={profileAvatarDraft}
           setAvatarIndex={setProfileAvatarDraft}
           onSave={saveProfile}
-          onClose={() => !name && setDialog('profile')}
+          onClose={closeLandingDialog}
           required={!name}
         />}
         {notice && <Toast message={notice} onClose={closeNotice} />}
@@ -327,7 +359,7 @@ function App() {
         avatarIndex={profileAvatarDraft}
         setAvatarIndex={setProfileAvatarDraft}
         onSave={saveProfile}
-        onClose={() => name && setDialog(null)}
+        onClose={closeRoomDialog}
         required={!name}
         onConfirm={() => performRoomAction(dialog === 'reveal' ? 'RevealVotes' : 'ResetRound')}
       />}
@@ -345,7 +377,9 @@ function Brand({ compact = false }) {
   );
 }
 
-function LandingPage({ name, avatarIndex, teamDraft, setTeamDraft, onCreate, onProfile, connectionState }) {
+function LandingPage({ name, avatarIndex, teamDraft, setTeamDraft, deckId, setDeckId, onCreate, onProfile, connectionState }) {
+  const selectedDeck = CARD_DECKS.find((deck) => deck.id === deckId) ?? CARD_DECKS[0];
+
   return (
     <div className="landing-shell">
       <header className="topbar landing-topbar">
@@ -377,6 +411,16 @@ function LandingPage({ name, avatarIndex, teamDraft, setTeamDraft, onCreate, onP
                 required
               />
               <button className="button button-primary" type="submit">Create a room <span>↗</span></button>
+            </div>
+            <div className="card-set-field">
+              <label htmlFor="card-set">Planning card set</label>
+              <select id="card-set" value={deckId} onChange={(event) => setDeckId(event.target.value)}>
+                {CARD_DECKS.map((deck) => <option key={deck.id} value={deck.id}>{deck.name}</option>)}
+              </select>
+            </div>
+            <div className="card-set-preview" role="group" aria-label={`${selectedDeck.name} card preview`} aria-live="polite">
+              <span className="card-set-preview-label">Example cards</span>
+              {selectedDeck.cards.map((card) => <span className="card-set-preview-card" key={card}>{card}</span>)}
             </div>
             <div className="form-footnote"><span>↳</span> No account, no fuss. Your room link is your invite.</div>
           </form>
@@ -414,7 +458,9 @@ function RoomPage({ room, roomId, name, avatarIndex, participantId, selectedVote
   const observers = room.participants.filter((participant) => participant.isObserver);
   const ownVote = ownParticipant?.hasVoted ?? false;
   const votedCount = votingParticipants.filter((participant) => participant.hasVoted).length;
-  const average = room.isRevealed ? averageVote(votingParticipants) : '0';
+  const revealedNumericVotes = room.isRevealed ? numericVotes(votingParticipants) : [];
+  const average = room.isRevealed ? averageVote(revealedNumericVotes) : '0';
+  const cards = room.cards;
   const vibe = VIBE_CARDS[vibeDay % VIBE_CARDS.length];
 
   useEffect(() => {
@@ -447,19 +493,19 @@ function RoomPage({ room, roomId, name, avatarIndex, participantId, selectedVote
 
         <main className="room-content">
           <section className="room-heading">
-            <div><div className="eyebrow room-eyebrow"><span className="green-dot" /> PLANNING POKER <span className="heading-dot">·</span> ROOM OPEN</div><h1>{room.teamName}</h1><p>Pick a card. Trust your gut. Try not to say “it depends.”</p></div>
+            <div><div className="eyebrow room-eyebrow"><span className="green-dot" /> PLANNING POKER <span className="heading-dot">·</span> ROOM OPEN</div><h1>{room.teamName}</h1><p>Pick a card. Trust your gut.</p></div>
           </section>
 
           <section className="invite-banner"><div className="invite-icon">↗</div><div className="invite-copy"><strong>Good things are better with the whole team.</strong><span>Anyone with your link can jump right in.</span></div><button onClick={onCopyInvite}>Copy invite link <span>⧉</span></button></section>
 
           <div className="room-grid">
             <section className="voting-panel panel">
-              <div className="panel-heading"><div><span className="section-kicker">THE ROUND</span><h2>{room.isRevealed ? 'The cards are on the table.' : 'What’s the estimate?'}</h2></div></div>
+              <h2>{room.isRevealed ? 'The cards are on the table.' : 'What’s the estimate?'}</h2>
               <div className="card-table">
                 {(!ownParticipant?.isObserver || room.isRevealed) && <div className="table-caption">{room.isRevealed ? 'THE GREAT UNVEILING' : 'YOUR GUT FEELING, PLEASE'}</div>}
                 {ownParticipant?.isObserver ? <div className="observer-notice"><span>👀</span><strong>You’re observing this round.</strong><small>Your seat is saved in the crew list.</small></div> : <>
                   <div className="vote-deck" aria-label="Choose your estimate">
-                    {DECK.map((vote) => <button key={vote} className={`vote-card ${(ownParticipant?.vote ?? selectedVote) === vote ? 'selected' : ''} ${vote === '☕' ? 'coffee-card' : ''}`} onClick={() => onVote(vote)} aria-pressed={(ownParticipant?.vote ?? selectedVote) === vote}>
+                    {cards.map((vote) => <button key={vote} className={`vote-card ${(ownParticipant?.vote ?? selectedVote) === vote ? 'selected' : ''} ${vote === '☕' ? 'coffee-card' : ''}`} onClick={() => onVote(vote)} aria-pressed={(ownParticipant?.vote ?? selectedVote) === vote}>
                       <span className="vote-corner">{vote}</span><span className="vote-value">{vote}</span><span className="vote-corner vote-corner-bottom">{vote}</span>
                     </button>)}
                   </div>
@@ -481,13 +527,16 @@ function RoomPage({ room, roomId, name, avatarIndex, participantId, selectedVote
                 {observers.map((participant) => <Participant key={participant.id} participant={participant} isSelf={participant.id === participantId} revealed={room.isRevealed} roundId={room.roundId} />)}
                 {!room.participants.length && <div className="empty-people"><span>🍃</span><strong>It’s a little quiet in here.</strong><small>Share the room link and rally the crew.</small></div>}
               </div>
-              <button className="invite-people" onClick={onCopyInvite}><span>＋</span> Invite someone new</button>
               <div className="people-footer"><span>🔒</span> Votes are secret until reveal</div>
             </aside>
           </div>
 
           <section className="bottom-note"><span className="note-illustration">☕</span><span><strong>Friendly reminder:</strong> estimates are a conversation starter, not a blood oath.</span></section>
-          <section className="result-summary"><span>ROUND RESULT</span><strong>{average === null ? 'No numeric cards to average.' : `Team average: ${average}`}</strong><small>Agreement is optional. Curiosity is encouraged.</small></section>
+          <section className="result-summary" aria-live="polite">
+            <span>ROUND RESULT</span>
+            <strong>{!room.isRevealed ? 'Team average: 0 (pending reveal)' : average === null ? 'No numeric cards to average.' : `Team average: ${average}`}</strong>
+            <small>{room.isRevealed ? `Based on ${revealedNumericVotes.length} numeric vote${revealedNumericVotes.length === 1 ? '' : 's'}. Agreement is optional.` : 'The average is hidden until the cards are revealed.'}</small>
+          </section>
         </main>
         <footer className="room-footer"><span><Brand compact /> <span>Built for humans who ship.</span></span><span>ROOM ID · {roomId.slice(0, 8).toUpperCase()}</span></footer>
       </div>
@@ -514,12 +563,15 @@ function waitingStatus(participantId, roundId) {
   return WAITING_STATUSES[(hash >>> 0) % WAITING_STATUSES.length];
 }
 
-function averageVote(participants) {
-  const numericVotes = participants
+function numericVotes(participants) {
+  return participants
     .map(({ vote }) => vote === null ? Number.NaN : Number(vote))
     .filter(Number.isFinite);
-  if (!numericVotes.length) return null;
-  return (numericVotes.reduce((sum, vote) => sum + vote, 0) / numericVotes.length).toFixed(1).replace(/\.0$/, '');
+}
+
+function averageVote(votes) {
+  if (!votes.length) return null;
+  return (votes.reduce((sum, vote) => sum + vote, 0) / votes.length).toFixed(1).replace(/\.0$/, '');
 }
 
 function RoomLoading({ roomError, connectionState, onHome }) {
@@ -527,6 +579,7 @@ function RoomLoading({ roomError, connectionState, onHome }) {
 }
 
 function Dialog({ type, name, setName, avatarIndex, setAvatarIndex, onSave, onClose, required, onConfirm }) {
+  const [showAllAvatars, setShowAllAvatars] = useState(false);
   const isProfile = type === 'profile';
   const isReveal = type === 'reveal';
   const heading = isProfile ? (name ? 'Make it yours.' : 'First, what should we call you?') : isReveal ? 'Ready for the big reveal?' : 'Fresh round, fresh opinions?';
@@ -539,7 +592,12 @@ function Dialog({ type, name, setName, avatarIndex, setAvatarIndex, onSave, onCl
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !required && onClose()}>
       <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
-        <button className="dialog-close" onClick={onClose} aria-label="Close dialog" disabled={required}>×</button>
+        <button
+          className="dialog-close"
+          type="button"
+          onClick={onClose}
+          aria-label={required ? 'Cancel and return to the start page' : 'Close dialog'}
+        >×</button>
         <div className="dialog-icon">{isProfile ? '🙂' : isReveal ? '👀' : '↻'}</div>
         <h2 id="dialog-title">{heading}</h2><p>{description}</p>
         {isProfile ? <form onSubmit={onSave}>
@@ -547,16 +605,19 @@ function Dialog({ type, name, setName, avatarIndex, setAvatarIndex, onSave, onCl
           <input id="profile-name" autoFocus maxLength={24} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Alex" required />
           <small>Up to 24 characters. Keep it friendly.</small>
           <span className="dialog-label avatar-picker-label">CHOOSE YOUR AVATAR</span>
-          <div className="avatar-picker" role="group" aria-label="Choose your avatar">
+          <div id="avatar-options" className={`avatar-picker ${showAllAvatars ? 'expanded' : ''}`} role="group" aria-label="Choose your avatar">
             {AVATARS.map((avatar, index) => <button
               key={avatar}
-              className={`avatar-option ${avatarIndex === index ? 'selected' : ''}`}
+              className={`avatar-option ${avatarIndex === index ? 'selected' : ''} ${index >= COMMON_AVATAR_COUNT ? 'additional' : ''}`}
               type="button"
               aria-label={`Select ${avatar} avatar`}
               aria-pressed={avatarIndex === index}
               onClick={() => setAvatarIndex(index)}
             >{avatar}</button>)}
           </div>
+          <button className="avatar-picker-toggle" type="button" aria-expanded={showAllAvatars} aria-controls="avatar-options" onClick={() => setShowAllAvatars(!showAllAvatars)}>
+            {showAllAvatars ? 'Show fewer avatars' : `Show all ${AVATARS.length} avatars`}
+          </button>
           <button className="button button-dark dialog-submit" type="submit">Save my profile <span>↗</span></button>
         </form> : <div className="dialog-actions"><button className="button button-outline" onClick={onClose}>Not yet</button><button className="button button-dark" onClick={onConfirm}>{isReveal ? 'Reveal the cards' : 'Clear the cards'} {!isReveal && <span>↻</span>}</button></div>}
       </section>
